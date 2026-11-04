@@ -1,4 +1,4 @@
-export const fail = (message: string) => {
-    console.error(message);
-    process.exitCode = 1;
+export class CliError extends Error {
+    constructor(message: string, public code = "INVALID_ARGUMENT") { super(message); }
 }
+export const fail = (message: string, code?: string): never => { throw new CliError(message, code); };

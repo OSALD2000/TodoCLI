@@ -1,31 +1,37 @@
-export const getInfo = () => (`
-            Usage: todo-cli [Options] [Arguments]
+export const getInfo = () => `Usage: todo-cli [commands] [--json]
 
-            Options:
-            --create             Creates a new todo list in the current directory.
-            --create -ig         Creates a new todo list and adds it to .gitignore.
-            --show               Shows the current todo list in the current directory.
-            --show -d            Shows the completed tasks in the todo list in the current directory.
-            --show -hidden       Shows the hidden completed tasks in the todo list in the current directory.
-            --add <Text>         Adds a new task to the current todo list in the current directory.
-            --delete <Index>     Deletes a task from the current todo list in the current directory based on the index.
-            --delete -d <Index>  Deletes a task from the done todo list in the current directory based on the index.
-            --done <Index>       Marks a task as done in the current todo list in the current directory.
-            --hide <Index>       Hides a task from the done todo list in the current directory based on the index.
-            --ignore             Add todo list to .gitignore
-            --ignore -n          Removes todo list from .gitignore
-            -r, --reset          Deletes the current todo list in the current directory.
-            -h, --help           Shows help for using the CLI.
+Commands (run in the directory containing the list):
+  --create [-ig]             Create a list; -ig also ignores .todo and .todo.lock
+  --show                    Show open and visible completed tasks
+  --show --open              Show unfinished tasks, including blocked work
+  --show --blocked           Show only blocked tasks
+  --show -d | -hidden        Show completed tasks; -hidden includes hidden ones
+  --add <text>               Add a task and return its stable ID
+  --add -- <literal text>    Treat all remaining arguments as task text
+  --done <ID|index>          Complete an unfinished task
+  --delete [-d] <ID|index>   Delete an unfinished task; -d selects completed tasks
+  --hide <ID|index>          Hide a completed task
+  --block <ID> --reason <text> --next <text>
+                            Record a blocker and the next action needed
+  --reopen <ID>              Reopen a blocked or completed task
+  --ignore [-n]              Add ignore entries; -n removes them
+  -r, --reset                Delete the current list
+  -h, --help                 Show help
+  --version                 Show the installed version without network access
 
-            Arguments:
-            <Text>               The text for a new task to be used with --add.
-            <Index>              The index of the task to be deleted or marked as done using --delete or --done.
+--json works before or after commands (before literal --):
+  stdout: {"results":[...]} on success
+  stderr: {"error":{"code":"...","message":"..."}} and exit code 1 on failure
 
-            Examples:
-            todo-cli --create                                  # Creates a new todo list in the current directory.
-            todo-cli --show                                    # Shows the current todo list in the current directory.
-            todo-cli --add "Grocery shopping"                  # Adds "Grocery shopping" to the current todo list in the current directory.
-            todo-cli --delete 1                                # Deletes the task with index 1 from the current todo list in the current directory.
-            todo-cli --done 2                                  # Marks the task with index 2 as done in the current todo list in the current directory.
-            todo-cli -r                                        # Deletes the current todo list in the current directory.
-`)
+Use full IDs in automation: numeric indexes change when tasks move.
+Commands can be chained. Arguments and task operations are validated before
+publishing task data once. A failed chain emits no success results.
+Writers use .todo.lock; BUSY means no changes were made. Retry when the writer
+finishes. Remove an abandoned lock only after checking its PID is no longer running.
+Read-only commands do not take the writer lock. Use one CLI version for all writers.
+
+Examples:
+  todo-cli --json --show --open
+  todo-cli --json --add "Verify the migration"
+  todo-cli --json --done <ID>
+`;

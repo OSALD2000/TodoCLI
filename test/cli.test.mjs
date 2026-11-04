@@ -1,15 +1,31 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const cli = fileURLToPath(new URL("../dist/todo-cli.js", import.meta.url));
 
-const run = (cwd, ...args) => spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8" });
+const run = (cwd, ...args) => {
+    const result = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8" });
+    if (result.error) throw result.error;
+    return result;
+};
 const read = (cwd) => JSON.parse(readFileSync(path.join(cwd, ".todo/todo.json"), "utf8"));
+
+const directory = (t) => {
+    const dir = mkdtempSync(path.join(tmpdir(), "todo-cli-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    return dir;
+};
+
+const json = (cwd, ...args) => {
+    const result = run(cwd, "--json", ...args);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).results;
+};
 
 test("todo list lifecycle", (t) => {
     const dir = mkdtempSync(path.join(tmpdir(), "todo-cli-"));
@@ -49,7 +65,7 @@ test("gitignore handling", (t) => {
     const gitignore = () => readFileSync(path.join(dir, ".gitignore"), "utf8");
 
     run(dir, "--create", "-ig");
-    assert.equal(gitignore(), ".todo\n");
+    assert.equal(gitignore(), ".todo\n.todo.lock\n");
     run(dir, "--ignore", "-n");
     assert.doesNotMatch(gitignore(), /\.todo/);
     run(dir, "--ignore");
@@ -62,4 +78,181 @@ test("no arguments shows help", () => {
     const result = run(tmpdir());
     assert.equal(result.status, 0);
     assert.match(result.stdout, /Usage: todo-cli/);
+});
+
+test("IDs survive index shifts and changes return machine-readable results", (t) => {
+    const dir = directory(t);
+    json(dir, "--create");
+    const [alpha, beta, gamma] = json(dir, "--add", "alpha", "--add", "beta", "--add", "gamma");
+    assert.ok(beta.todo.id);
+    assert.equal(json(dir, "--done", alpha.todo.id)[0].todo.status, "done");
+    assert.equal(json(dir, "--done", beta.todo.id)[0].todo.id, beta.todo.id);
+    assert.deepEqual(json(dir, "--show", "--open")[0].todos.map(t => t.id), [gamma.todo.id]);
+    assert.equal(json(dir, "--hide", beta.todo.id)[0].todo.hidden, true);
+    assert.equal(json(dir, "--delete", "-d", beta.todo.id)[0].todo.id, beta.todo.id);
+    assert.deepEqual(read(dir).todos_done.map(t => t.id), [alpha.todo.id]);
+});
+
+test("blocked work records the reason and next action and can be reopened", (t) => {
+    const dir = directory(t);
+    json(dir, "--create");
+    const id = json(dir, "--add", "Owner verifies native capture")[0].todo.id;
+    const blocked = json(dir, "--block", id, "--reason", "Desktop access needed", "--next", "Owner checks the preview")[0].todo;
+    assert.equal(blocked.status, "blocked");
+    assert.equal(blocked.blocker, "Desktop access needed");
+    assert.equal(blocked.nextAction, "Owner checks the preview");
+    assert.equal(json(dir, "--show", "--blocked")[0].todos[0].id, id);
+    assert.equal(json(dir, "--show", "--open")[0].todos[0].status, "blocked");
+    assert.equal(json(dir, "--reopen", id)[0].todo.status, "open");
+    assert.equal(json(dir, "--show", "--blocked")[0].todos.length, 0);
+    json(dir, "--done", id);
+    assert.equal(json(dir, "--reopen", id)[0].todo.status, "open");
+    assert.equal(read(dir).todos_done.length, 0);
+    assert.equal(read(dir).todos[0].blocker, undefined);
+});
+
+test("legacy lists are readable without changing their file until a mutation", (t) => {
+    const dir = directory(t);
+    run(dir, "--create");
+    run(dir, "--add", "legacy task");
+    const legacy = read(dir);
+    delete legacy.todos[0].status;
+    writeFileSync(path.join(dir, ".todo/todo.json"), JSON.stringify(legacy));
+    const before = readFileSync(path.join(dir, ".todo/todo.json"), "utf8");
+    const task = json(dir, "--show", "--open")[0].todos[0];
+    assert.equal(task.id, legacy.todos[0].id);
+    assert.equal(task.status, "open");
+    assert.equal(readFileSync(path.join(dir, ".todo/todo.json"), "utf8"), before);
+    json(dir, "--done", task.id);
+    assert.equal(read(dir).todos_done[0].id, task.id);
+});
+
+test("invalid syntax and failed command chains leave existing data unchanged", (t) => {
+    const dir = directory(t);
+    run(dir, "--create");
+    run(dir, "--add", "existing task");
+    const file = path.join(dir, ".todo/todo.json");
+    const before = readFileSync(file, "utf8");
+    for (const args of [
+        ["--done", "0", "--nonsense"],
+        ["--add", "must not be saved", "--done", "999"],
+        ["--done", "0", "--done", "999"],
+        ["--done", "0", "extra argument"],
+        ["--add", "new task", "--done"],
+        ["--block", read(dir).todos[0].id, "--reason", "Missing next action"],
+        ["--show", "--open", "-d"],
+    ]) {
+        const result = run(dir, "--json", ...args);
+        assert.equal(result.status, 1, JSON.stringify(args));
+        assert.equal(result.stdout, "", "failed transactions do not emit success results");
+        assert.equal(typeof JSON.parse(result.stderr).error.message, "string");
+        assert.equal(readFileSync(file, "utf8"), before, JSON.stringify(args));
+    }
+});
+
+test("failed create chains do not create a list or change gitignore", (t) => {
+    const dir = directory(t);
+    mkdirSync(path.join(dir, ".git"));
+    writeFileSync(path.join(dir, ".gitignore"), "existing\n");
+    const result = run(dir, "--create", "-ig", "--add", "new task", "--done", "999");
+    assert.equal(result.status, 1);
+    assert.equal(existsSync(path.join(dir, ".todo")), false);
+    assert.equal(readFileSync(path.join(dir, ".gitignore"), "utf8"), "existing\n");
+});
+
+test("literal option names can be used as task text", (t) => {
+    const dir = directory(t);
+    json(dir, "--create");
+    const task = json(dir, "--add", "--", "Document", "--show", "and", "--json")[0].todo;
+    assert.equal(task.text, "Document --show and --json");
+});
+
+test("a held lock rejects a writer without changing data and provides retry guidance", (t) => {
+    const dir = directory(t);
+    run(dir, "--create");
+    const before = readFileSync(path.join(dir, ".todo/todo.json"), "utf8");
+    writeFileSync(path.join(dir, ".todo.lock"), JSON.stringify({ pid: process.pid }));
+    const result = run(dir, "--json", "--add", "must not overwrite");
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stderr).error.code, "BUSY");
+    assert.match(JSON.parse(result.stderr).error.message, /retry/i);
+    assert.equal(readFileSync(path.join(dir, ".todo/todo.json"), "utf8"), before);
+    assert.equal(json(dir, "--show", "--open")[0].todos.length, 0, "readers do not need the writer lock");
+});
+
+test("concurrent CLI writers either succeed or report BUSY without losing successful tasks", async (t) => {
+    const dir = directory(t);
+    run(dir, "--create");
+    const results = await Promise.all(Array.from({ length: 12 }, (_, i) => new Promise((resolve, reject) => {
+        const text = `parallel task ${i}`;
+        const child = spawn(process.execPath, [cli, "--json", "--add", text], { cwd: dir });
+        let stderr = "";
+        child.stderr.on("data", chunk => { stderr += chunk; });
+        child.on("error", reject);
+        child.on("close", status => resolve({ text, status, stderr }));
+    })));
+    for (const result of results) {
+        if (result.status === 0) assert.ok(read(dir).todos.some(t => t.text === result.text));
+        else {
+            assert.equal(result.status, 1);
+            assert.equal(JSON.parse(result.stderr).error.code, "BUSY");
+            assert.equal(run(dir, "--add", result.text).status, 0);
+        }
+    }
+    assert.equal(read(dir).todos.length, 12);
+    assert.equal(new Set(read(dir).todos.map(t => t.id)).size, 12);
+    assert.equal(existsSync(path.join(dir, ".todo.lock")), false);
+});
+
+test("malformed task data is preserved when a write is attempted", (t) => {
+    const dir = directory(t);
+    run(dir, "--create");
+    const file = path.join(dir, ".todo/todo.json");
+    for (const corrupt of ['{"todos":[]}', '{"todos":', JSON.stringify({ ...read(dir), todos: [{ id: "bad", text: 4 }] })]) {
+        writeFileSync(file, corrupt);
+        const result = run(dir, "--json", "--add", "must not replace data");
+        assert.equal(result.status, 1);
+        assert.equal(JSON.parse(result.stderr).error.code, "INVALID_DATA");
+        assert.equal(readFileSync(file, "utf8"), corrupt);
+        assert.equal(existsSync(path.join(dir, ".todo.lock")), false);
+    }
+});
+
+test("large JSON output is complete when captured through a pipe", (t) => {
+    const dir = directory(t);
+    run(dir, "--create");
+    const data = read(dir);
+    data.todos = Array.from({ length: 800 }, (_, i) => ({ id: `task-${i}`, text: `Task ${i} ${"details ".repeat(15)}`, date: new Date().toISOString(), hidden: false }));
+    writeFileSync(path.join(dir, ".todo/todo.json"), JSON.stringify(data));
+    assert.equal(json(dir, "--show", "--open")[0].todos.length, 800);
+    assert.deepEqual(readdirSync(path.join(dir, ".todo")), ["todo.json"]);
+});
+
+test("a failed atomic replacement preserves the original tasks and releases the lock", (t) => {
+    const dir = directory(t);
+    run(dir, "--create");
+    run(dir, "--add", "keep this task");
+    const before = readFileSync(path.join(dir, ".todo/todo.json"), "utf8");
+    const preload = path.join(dir, "fail-rename.cjs");
+    writeFileSync(preload, `const fs = require('node:fs');
+const rename = fs.renameSync;
+fs.renameSync = (source, target) => {
+  if (target.endsWith('todo.json')) throw new Error('Simulated replacement failure');
+  return rename(source, target);
+};`);
+    const result = spawnSync(process.execPath, ["--require", preload, cli, "--json", "--add", "not committed"], { cwd: dir, encoding: "utf8" });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 1);
+    assert.match(JSON.parse(result.stderr).error.message, /replacement failure/);
+    assert.equal(readFileSync(path.join(dir, ".todo/todo.json"), "utf8"), before);
+    assert.deepEqual(readdirSync(path.join(dir, ".todo")), ["todo.json"]);
+    assert.equal(existsSync(path.join(dir, ".todo.lock")), false);
+    assert.equal(run(dir, "--add", "subsequent writer succeeds").status, 0);
+});
+
+test("version can be checked offline without a task list", (t) => {
+    const dir = directory(t);
+    assert.match(run(dir, "--version").stdout, /^\d+\.\d+\.\d+\n$/);
+    assert.equal(typeof json(dir, "--version")[0].version, "string");
+    assert.deepEqual(readdirSync(dir), []);
 });

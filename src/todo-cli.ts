@@ -1,14 +1,19 @@
 #!/usr/bin/env node
-
 import { create_commands } from "./utils/create_commands";
-import { fail } from "./utils/fail";
+import { executeCommands, printResults } from "./utils/command_executer";
+import { CliError } from "./utils/fail";
 
 const args = process.argv.slice(2);
-
+const literal = args.indexOf("--");
+const json = (literal < 0 ? args : args.slice(0, literal)).includes("--json");
 try {
-    create_commands(args.length > 0 ? args : ["--help"]).forEach(command => command.run());
+    const request = create_commands(args);
+    const results = executeCommands(request.commands);
+    if (request.json) console.log(JSON.stringify({ results }));
+    else printResults(results);
 } catch (error) {
-    fail(`Error: ${error instanceof Error ? error.message : error}`);
+    const message = error instanceof Error ? error.message : String(error);
+    const code = error instanceof CliError ? error.code : "IO_ERROR";
+    console.error(json ? JSON.stringify({ error: { code, message } }) : `Error: ${message}`);
+    process.exitCode = 1;
 }
-
-process.exit();

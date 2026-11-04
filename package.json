@@ -1,13 +1,14 @@
 {
   "name": "ts_todo_cli",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Per-directory todo lists in your terminal, stored in a local .todo folder.",
   "main": "dist/todo-cli.js",
   "bin": {
     "todo-cli": "dist/todo-cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills"
   ],
   "engines": {
     "node": ">=18"

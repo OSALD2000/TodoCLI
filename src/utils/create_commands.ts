@@ -1,144 +1,53 @@
-import { Command } from "../model/Comand"
-import { COMMANDS } from "../model/COMMANDS"
-import { fail } from "./fail"
+import { Command } from "../model/Comand";
+import { fail } from "./fail";
 
-const getCommandsIdx = (args: string[]): number[] => {
-    const indexs_array: number[] = [];
-     
-    args.forEach((arg, idx)=>{
-      if(Object.values(COMMANDS).includes(arg as COMMANDS)){        
-        indexs_array.push(idx)
-      }
-    })
+const names = new Set(["--create", "--show", "--add", "--delete", "--done", "--hide",
+    "--ignore", "--reset", "--help", "--version", "--block", "--reopen"]);
+const aliases: Record<string, string> = { "-h": "--help", "-r": "--reset" };
 
-    indexs_array.push(-1);
+export const create_commands = (args: string[]): { commands: Command[]; json: boolean } => {
+    const commands: Command[] = [];
+    let json = false;
+    const valueAt = (index: number): string => {
+        const value = args[index];
+        if (!value || (value.startsWith("-") && !/^-\d+$/.test(value))) fail(`Missing value before ${value ?? "end of command"}.`);
+        return value;
+    };
 
-    return indexs_array;
-}
-
-const getCommandRange = (start_idx:number, indexs_array:number[]) : [number, number] => {
-    return [ indexs_array[start_idx] + 1 , indexs_array[start_idx + 1] ]
-}
-
-export const create_commands = (args: string[]): Command[] => {
-    let commands: Command[] = [];
-
-    if (args.length >= 0) {
-        let indexs_array = getCommandsIdx(args);
-        
-        indexs_array.forEach((command_index, idx) => {
-            if (command_index >= 0) {
-                
-                const [start_idx, end_idx] = getCommandRange(idx, indexs_array);
-
-                if (args[command_index] === COMMANDS.ADD) {                        
-
-                    let text;
-                    if (end_idx > 0) {
-                        text = args.slice(start_idx, end_idx)
-                    } else {
-                        text = args.slice(start_idx)
-                    }
-
-                    if (text.length === 0) {
-                        fail("--add: no text to add.");
-                    } else {
-                        commands.push(new Command(COMMANDS.ADD, true, false, text.join(" ")))
-                    }
+    for (let i = 0; i < args.length; i++) {
+        const token = aliases[args[i]] ?? args[i];
+        if (token === "--json") { json = true; continue; }
+        if (names.has(token)) {
+            const command: Command = { name: token };
+            if (token === "--add") {
+                const parts: string[] = [];
+                while (i + 1 < args.length) {
+                    if (args[i + 1] === "--") { parts.push(...args.slice(i + 2)); i = args.length; break; }
+                    if (args[i + 1].startsWith("-")) break;
+                    parts.push(args[++i]);
                 }
-
-                if (args[command_index] === COMMANDS.SHOW) {
-
-                    const command_option: COMMANDS[] = [];
-                    
-                    if (end_idx > 0) {                        
-                        args[start_idx] === COMMANDS.SHOW_ONLY_DONE ? command_option.push(COMMANDS.SHOW_ONLY_DONE) : false;
-                        args[start_idx] === COMMANDS.SHOW_HIDDEN ? command_option.push(COMMANDS.SHOW_HIDDEN) : false;
-                    }
-
-                    commands.push(new Command(COMMANDS.SHOW, false, command_option.length >0 , undefined, command_option))
-                }
-
-                if (args[command_index] === COMMANDS.HELP_LONG || args[command_index] === COMMANDS.HELP_SHORT) {
-                    commands.push(new Command(COMMANDS.HELP_LONG, false, false))
-                }
-
-                if (args[command_index] === COMMANDS.CREATE) {
-                    const command_option: COMMANDS[] = [];
-                    
-                    if (end_idx > 0) {
-                        args[start_idx] === COMMANDS.CREATE_MIT_IGNORE ? command_option.push(COMMANDS.CREATE_MIT_IGNORE) : false;
-                    }
-
-                    commands.push(new Command(COMMANDS.CREATE, true, command_option.length >0 , undefined, command_option));
-
-                }
-
-                if (args[command_index] === COMMANDS.DELETE) {
-                    let idx_to_delete;
-
-                    const command_option: COMMANDS[] = [];
-
-                    if (end_idx > 0) {
-                        args[start_idx] === COMMANDS.DELETE_DONE ? command_option.push(COMMANDS.DELETE_DONE) : false;
-                    } 
-
-                    if(command_option.length > 0){
-                        idx_to_delete = (start_idx + 1)  < args.length  ? +args[start_idx + 1] : NaN
-                    }else{
-                        idx_to_delete = (start_idx)  < args.length  ? +args[start_idx] : NaN
-                    }
-
-                    if (!Number.isNaN(idx_to_delete)) {
-                        commands.push(new Command(COMMANDS.DELETE, true, command_option.length >0 , idx_to_delete, command_option));
-                    } else {
-                        fail("--delete: invalid index.");
-                    }
-                } 
-
-                if (args[command_index] === COMMANDS.DONE) {
-                    const idx_to_move = (start_idx) < args.length ? +args[start_idx] : NaN;
-                    
-                    if (!Number.isNaN(idx_to_move)) {
-                        commands.push(new Command(COMMANDS.DONE, true, false, idx_to_move));
-                    } else {
-                        fail("--done: invalid index.");
-                    }
-                }
-
-                if (args[command_index] === COMMANDS.HIDE) {
-                    const idx_to_hide = (start_idx) < args.length ? +args[start_idx] : NaN;
-                    
-                    if (!Number.isNaN(idx_to_hide)) {
-                        commands.push(new Command(COMMANDS.HIDE, true, false, idx_to_hide));
-                    } else {
-                        fail("--hide: invalid index.");
-                    }
-                }
-
-                if (args[command_index] === COMMANDS.RESET_LONG || args[command_index] === COMMANDS.RESET_SHORT) {
-                    commands.push(new Command(COMMANDS.RESET_LONG, false, false));
-                }
-
-                if (args[command_index] === COMMANDS.IGNORE) {
-                    const command_option: COMMANDS[] = [];
-
-                    if (end_idx > 0) {
-                        args[start_idx] === COMMANDS.NOT_IGNORE ? command_option.push(COMMANDS.NOT_IGNORE) : false;
-                    }
-
-                    commands.push(new Command(COMMANDS.IGNORE, false, command_option.length >0 , undefined, command_option));
-                }
+                command.value = parts.join(" ").trim();
+                if (command.value.length < 2) fail("Todo text needs at least 2 characters. Use --add -- for literal option names.");
+            } else if (["--done", "--delete", "--hide", "--block", "--reopen"].includes(token)) {
+                if (token === "--delete" && args[i + 1] === "-d") { command.option = "done"; i++; }
+                command.value = valueAt(++i);
             }
-
-        });
-
-        if (commands.length === 0 && !process.exitCode) {
-            fail("Command not found. Run todo-cli --help.");
+            commands.push(command);
+            continue;
         }
 
-        return commands;
-    } else {
-        return []
+        const current = commands.at(-1);
+        const view: Record<string, string> = { "--open": "open", "--blocked": "blocked", "-d": "done", "-hidden": "hidden" };
+        if (current?.name === "--show" && view[token] && !current.option) current.option = view[token];
+        else if (current?.name === "--create" && token === "-ig" && !current.option) current.option = "ignore";
+        else if (current?.name === "--ignore" && token === "-n" && !current.option) current.option = "unignore";
+        else if (current?.name === "--block" && token === "--reason" && !current.reason) current.reason = valueAt(++i).trim();
+        else if (current?.name === "--block" && token === "--next" && !current.nextAction) current.nextAction = valueAt(++i).trim();
+        else fail(`Unexpected argument: ${args[i]}. Run todo-cli --help.`);
     }
-}
+    for (const command of commands) {
+        if (command.name === "--block" && (!command.reason || !command.nextAction)) fail("--block requires --reason and --next.");
+    }
+    if (!commands.length) commands.push({ name: "--help" });
+    return { commands, json };
+};
