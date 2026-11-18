@@ -256,3 +256,10 @@ test("version can be checked offline without a task list", (t) => {
     assert.equal(typeof json(dir, "--version")[0].version, "string");
     assert.deepEqual(readdirSync(dir), []);
 });
+
+test("JSON is accepted after a command", (t) => {
+    const dir = directory(t);
+    const result = run(dir, "--create", "--json");
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(JSON.parse(result.stdout).results[0].listId);
+});
