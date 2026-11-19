@@ -263,3 +263,11 @@ test("JSON is accepted after a command", (t) => {
     assert.equal(result.status, 0, result.stderr);
     assert.ok(JSON.parse(result.stdout).results[0].listId);
 });
+
+test("missing task lists report the structured not-found code", (t) => {
+    const dir = directory(t);
+    const result = run(dir, "--json", "--show");
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stderr).error.code, "NOT_FOUND");
+    assert.deepEqual(readdirSync(dir), []);
+});
