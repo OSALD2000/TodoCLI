@@ -271,3 +271,12 @@ test("missing task lists report the structured not-found code", (t) => {
     assert.equal(JSON.parse(result.stderr).error.code, "NOT_FOUND");
     assert.deepEqual(readdirSync(dir), []);
 });
+
+test("duplicate list creation preserves the original list", (t) => {
+    const dir = directory(t);
+    const original = json(dir, "--create")[0];
+    const result = run(dir, "--json", "--create");
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stderr).error.code, "EXISTS");
+    assert.equal(json(dir, "--show")[0].listId, original.listId);
+});
