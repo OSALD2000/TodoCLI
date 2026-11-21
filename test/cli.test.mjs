@@ -280,3 +280,11 @@ test("duplicate list creation preserves the original list", (t) => {
     assert.equal(JSON.parse(result.stderr).error.code, "EXISTS");
     assert.equal(json(dir, "--show")[0].listId, original.listId);
 });
+
+test("short task text aborts a pending create", (t) => {
+    const dir = directory(t);
+    const result = run(dir, "--json", "--create", "--add", " x ");
+    assert.equal(result.status, 1);
+    assert.match(JSON.parse(result.stderr).error.message, /at least 2 characters/);
+    assert.deepEqual(readdirSync(dir), []);
+});
