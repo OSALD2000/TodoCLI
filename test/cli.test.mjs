@@ -288,3 +288,14 @@ test("short task text aborts a pending create", (t) => {
     assert.match(JSON.parse(result.stderr).error.message, /at least 2 characters/);
     assert.deepEqual(readdirSync(dir), []);
 });
+
+test("task counts include hidden work in the completed total", (t) => {
+    const dir = directory(t);
+    json(dir, "--create");
+    const [, blocked, completed] = json(dir, "--add", "Open task", "--add", "Blocked task", "--add", "Completed task");
+    json(dir, "--block", blocked.todo.id, "--reason", "Waiting", "--next", "Retry");
+    json(dir, "--done", completed.todo.id, "--hide", completed.todo.id);
+    const view = json(dir, "--show")[0];
+    assert.deepEqual(view.counts, { open: 1, blocked: 1, done: 1 });
+    assert.equal(view.todos.length, 2);
+});
