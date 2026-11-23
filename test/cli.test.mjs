@@ -299,3 +299,14 @@ test("task counts include hidden work in the completed total", (t) => {
     assert.deepEqual(view.counts, { open: 1, blocked: 1, done: 1 });
     assert.equal(view.todos.length, 2);
 });
+
+test("reopening a hidden task restores its visibility", (t) => {
+    const dir = directory(t);
+    json(dir, "--create");
+    const { id } = json(dir, "--add", "Return to queue")[0].todo;
+    json(dir, "--done", id, "--hide", id, "--reopen", id);
+    const task = json(dir, "--show")[0].todos[0];
+    assert.equal(task.id, id);
+    assert.equal(task.status, "open");
+    assert.equal(task.hidden, false);
+});
