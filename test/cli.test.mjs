@@ -310,3 +310,14 @@ test("reopening a hidden task restores its visibility", (t) => {
     assert.equal(task.status, "open");
     assert.equal(task.hidden, false);
 });
+
+test("completing blocked work clears stale blocker details", (t) => {
+    const dir = directory(t);
+    json(dir, "--create");
+    const { id } = json(dir, "--add", "Await feedback")[0].todo;
+    json(dir, "--block", id, "--reason", "Waiting", "--next", "Follow up");
+    const task = json(dir, "--done", id)[0].todo;
+    assert.equal(task.status, "done");
+    assert.equal(task.blocker, undefined);
+    assert.equal(task.nextAction, undefined);
+});
