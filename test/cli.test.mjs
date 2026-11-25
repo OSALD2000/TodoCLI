@@ -321,3 +321,17 @@ test("completing blocked work clears stale blocker details", (t) => {
     assert.equal(task.blocker, undefined);
     assert.equal(task.nextAction, undefined);
 });
+
+test("duplicate stored task IDs are rejected without rewriting data", (t) => {
+    const dir = directory(t);
+    json(dir, "--create", "--add", "Unique task");
+    const list = read(dir);
+    list.todos.push({ ...list.todos[0] });
+    const file = path.join(dir, ".todo/todo.json");
+    const original = JSON.stringify(list);
+    writeFileSync(file, original);
+    const result = run(dir, "--json", "--add", "Extra task");
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stderr).error.code, "INVALID_DATA");
+    assert.equal(readFileSync(file, "utf8"), original);
+});
