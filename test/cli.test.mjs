@@ -335,3 +335,14 @@ test("duplicate stored task IDs are rejected without rewriting data", (t) => {
     assert.equal(JSON.parse(result.stderr).error.code, "INVALID_DATA");
     assert.equal(readFileSync(file, "utf8"), original);
 });
+
+test("invalid persisted dates produce a data error", (t) => {
+    const dir = directory(t);
+    json(dir, "--create", "--add", "Check date");
+    const list = read(dir);
+    list.todos[0].date = "invalid";
+    writeFileSync(path.join(dir, ".todo/todo.json"), JSON.stringify(list));
+    const result = run(dir, "--json", "--show");
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stderr).error.code, "INVALID_DATA");
+});
