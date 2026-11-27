@@ -346,3 +346,14 @@ test("invalid persisted dates produce a data error", (t) => {
     assert.equal(result.status, 1);
     assert.equal(JSON.parse(result.stderr).error.code, "INVALID_DATA");
 });
+
+test("nested task lists register ignore patterns at the Git root", (t) => {
+    const dir = directory(t);
+    mkdirSync(path.join(dir, ".git"));
+    const nested = path.join(dir, "nested");
+    mkdirSync(nested);
+    json(nested, "--create", "-ig");
+    assert.equal(readFileSync(path.join(dir, ".gitignore"), "utf8"), ".todo\n.todo.lock\n");
+    assert.equal(existsSync(path.join(nested, ".gitignore")), false);
+    assert.equal(existsSync(path.join(nested, ".todo", "todo.json")), true);
+});
