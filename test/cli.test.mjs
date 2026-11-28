@@ -357,3 +357,13 @@ test("nested task lists register ignore patterns at the Git root", (t) => {
     assert.equal(existsSync(path.join(nested, ".gitignore")), false);
     assert.equal(existsSync(path.join(nested, ".todo", "todo.json")), true);
 });
+
+test("removing TodoCLI ignore entries preserves existing patterns", (t) => {
+    const dir = directory(t);
+    mkdirSync(path.join(dir, ".git"));
+    const file = path.join(dir, ".gitignore");
+    writeFileSync(file, "build/\n*.log\n");
+    json(dir, "--create", "-ig");
+    json(dir, "--ignore", "-n");
+    assert.equal(readFileSync(file, "utf8"), "build/\n*.log\n");
+});
